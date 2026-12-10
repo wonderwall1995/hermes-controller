@@ -15,6 +15,7 @@ import re
 import socket
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
@@ -23,10 +24,19 @@ COMMIT_PATTERN = re.compile(r"^[0-9a-fA-F]{7,40}$")
 
 # 사유 코드
 NO_SECRET = "github_no_secret"
+BAD_URL = "github_bad_url"
 BAD_REQUEST = "github_bad_request"
 TIMEOUT = "github_timeout"
 UNREACHABLE = "github_unreachable"
 BAD_RESPONSE = "github_bad_response"
+
+
+# http·https만 여는 opener. urlopen 기본 opener와 달리 file:·ftp:·data: 처리기와 리다이렉트 처리기가 없다.
+# 서명한 요청이 다른 주소로 다시 보내지지 않도록 3xx는 http_reason 오류로 다룬다.
+_OPENER = urllib.request.OpenerDirector()
+for _handler in (urllib.request.ProxyHandler(), urllib.request.HTTPHandler(), urllib.request.HTTPSHandler(),
+                 urllib.request.HTTPDefaultErrorHandler(), urllib.request.HTTPErrorProcessor()):
+    _OPENER.add_handler(_handler)
 
 
 def http_reason(code):
@@ -48,6 +58,9 @@ class GithubApp:
     def __init__(self, url, secret, timeout=15, now=time.time):
         if not secret:
             raise GithubAppError(NO_SECRET)
+        parts = urllib.parse.urlsplit(url) if isinstance(url, str) else None
+        if parts is None or parts.scheme not in ("http", "https") or not parts.netloc:
+            raise GithubAppError(BAD_URL)
         self.url = url.rstrip("/")
         self.secret = secret
         self.timeout = timeout
@@ -65,7 +78,7 @@ class GithubApp:
             },
         )
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+            with _OPENER.open(request, timeout=self.timeout) as response:
                 data = response.read(MAX_RESPONSE_BYTES + 1)
         except urllib.error.HTTPError as exc:
             code = exc.code

@@ -165,6 +165,14 @@ class FetchPrTest(ServerCase):
                 GithubApp(self.url, secret)
             self.assertEqual(ctx.exception.reason, githubapp.NO_SECRET)
 
+    def test_only_http_and_https_addresses_are_accepted(self):
+        for url in ("file:///etc/passwd", "ftp://example.com", "data:,x", "127.0.0.1:3200", "http://", "", None):
+            with self.subTest(url=url):
+                with self.assertRaises(GithubAppError) as ctx:
+                    GithubApp(url, SECRET)
+                self.assertEqual(ctx.exception.reason, githubapp.BAD_URL)
+        self.assertEqual(GithubApp("https://example.com/", SECRET).url, "https://example.com")
+
     def test_errors_never_contain_the_secret_or_the_address(self):
         Fake.behavior = {"mode": "status", "status": 401}
         with self.assertRaises(GithubAppError) as ctx:
